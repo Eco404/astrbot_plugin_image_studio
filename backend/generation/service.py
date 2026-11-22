@@ -453,7 +453,8 @@ class ImageGenerationService:
                 )
             )
         try:
-            await self.store.discard_staged_references(request.references)
+            if source != "webui":
+                await self.store.discard_staged_references(request.references)
         except Exception as exc:
             if source != "llm_tool" or provider.kind == "comfyui":
                 raise

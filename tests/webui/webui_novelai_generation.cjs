@@ -40,6 +40,7 @@ async function run(browser, width) {
       await frame.waitForFunction(expected => document.querySelectorAll(".novelai-reference-card").length === expected && document.getElementById("referenceChooseButton").getAttribute("aria-busy") === "false", previous + count);
     };
     const generate = async () => { const count = generations.length; await frame.locator("#generateButton").click(); await frame.waitForFunction(() => !document.getElementById("generateButton").disabled); assert.equal(generations.length, count + 1, await frame.locator("#generationError").textContent()); return generations.at(-1); };
+    const clearReferences = async () => { while (await frame.locator("[data-reference-index]").count()) await frame.locator("[data-reference-index]").first().click(); };
     const mode = value => choose(frame, '[data-model-parameter="reference_mode"]', value);
     const role = (index, value) => choose(frame, `[data-novelai-reference-setting="type"][data-novelai-reference-index="${index}"]`, value);
     await choose(frame, "#modelChoice", "official:" + modelIds[0]);
@@ -84,8 +85,13 @@ async function run(browser, width) {
     assert.equal(result.parameters.reference_settings[0].strength, .6);
     assert.equal(result.parameters.reference_settings[0].fidelity, .35);
     assert.deepEqual(result.reference_ids, ["ref-1", "ref-2"]);
+    assert.equal(await frame.locator(".novelai-reference-card").count(), 2);
+    assert.equal(await frame.locator('[data-novelai-reference-setting="fidelity"][data-novelai-reference-index="0"]').inputValue(), "0.35", "generation keeps each reference image's settings");
+    const repeated = await generate();
+    assert.deepEqual(repeated.reference_ids, result.reference_ids);
+    assert.deepEqual(repeated.parameters.reference_settings, result.parameters.reference_settings, "references and their roles can be reused for the next generation");
 
-    await mode("vibe"); await upload(2);
+    await clearReferences(); await mode("vibe"); await upload(2);
     assert.equal(await frame.locator('[data-novelai-reference-setting="strength"]').first().inputValue(), "0.6");
     assert.equal(await frame.locator('[data-novelai-reference-setting="information_extracted"]').first().inputValue(), "0.7");
     await role(0, "character");
@@ -98,7 +104,7 @@ async function run(browser, width) {
     assert.deepEqual(result.parameters.reference_settings.map(item => item.type), ["base", "vibe"]);
     assert.equal(result.parameters.reference_settings[1].information_extracted, .7);
 
-    await mode("img2img"); await upload(2);
+    await clearReferences(); await mode("img2img"); await upload(2);
     await role(1, "mask");
     assert.equal(await frame.locator('[data-model-parameter="reference_mode"]').inputValue(), "inpaint", "assigning a mask enters inpaint without dropping other image roles");
     assert.equal(await frame.locator('[data-model-parameter="strength"]').isVisible(), false);
@@ -117,7 +123,7 @@ async function run(browser, width) {
     assert.deepEqual(result.parameters.reference_settings.map(item => item.type), ["base", "mask", "character"]);
     assert.equal(result.parameters.inpaint_strength, .85);
 
-    await mode("img2img"); await upload(1);
+    await clearReferences(); await mode("img2img"); await upload(1);
     assert.equal(await frame.locator('[data-model-parameter="strength"]').inputValue(), "0.45");
     assert.equal(await frame.locator('[data-model-parameter="noise"]').isVisible(), true);
     assert.equal(await frame.locator('[data-model-parameter="inpaint_strength"]').isVisible(), false);
@@ -149,7 +155,7 @@ async function run(browser, width) {
     result = await generate();
     assert.deepEqual(result.parameters.reference_settings.map(item => item.type), ["base", "mask", "character"]);
 
-    await choose(frame, "#modelChoice", "official:" + modelIds[2]);
+    await clearReferences(); await choose(frame, "#modelChoice", "official:" + modelIds[2]);
     assert.deepEqual(await frame.locator('[data-model-parameter="reference_mode"] option').evaluateAll(options => options.map(option => option.value)), ["img2img", "inpaint"]);
     assert.equal(await frame.locator('[data-model-parameter="variety_boost"]').count(), 0);
     assert.equal(await frame.locator('[data-model-parameter="straight_alpha"]').count(), 1);
@@ -158,10 +164,13 @@ async function run(browser, width) {
     await mode("inpaint"); await upload(2);
     assert.equal(await frame.locator("#referenceUpload").isDisabled(), true);
     assert.deepEqual(await frame.locator('[data-novelai-reference-setting="type"]').first().locator("option").evaluateAll(options => options.map(option => option.value)), ["base", "mask"]);
+    await frame.locator("[data-novelai-character-add]").click();
+    await frame.locator('[data-character-field="prompt"]').fill("blue hair, explorer");
+    await frame.locator('[data-model-parameter="use_coords"]').check({ force: true });
     await frame.locator('[data-character-field="x"]').fill("0.17");
     result = await generate();
     assert.equal(result.parameters.characters[0].x, .17);
-    await choose(frame, "#modelChoice", "official:" + modelIds[3]);
+    await clearReferences(); await choose(frame, "#modelChoice", "official:" + modelIds[3]);
     assert.match(await frame.locator("#modelParameters").textContent(), /V5 精选版的局部重绘使用 V4.5 精选版/);
     assert.match(await frame.locator("[data-novelai-character-hint]").textContent(), /最多 6 个/);
     assert.equal(await frame.locator('select[data-character-field="x"]').count(), 1);

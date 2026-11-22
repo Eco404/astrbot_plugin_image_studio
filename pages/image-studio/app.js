@@ -667,9 +667,6 @@
         await comfyuiControls.submit(request); showNotice("工作流任务已提交，可展开任务队列查看进度。", "success"); return;
       }
       const result = await apiPost("studio/generate", request);
-      state.resultImages = result.images || []; state.references = [];
-      for (const [name, descriptor] of effectiveModelParameters(model)) if ((descriptor.request_key || name) === "reference_settings") state.parameterValues[name] = [];
-      renderReferences();
       renderGenerationResult(result);
     } catch (error) { setError(els.generationError, errorMessage(error, "生成失败")); }
     finally {
