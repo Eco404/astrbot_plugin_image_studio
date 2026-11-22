@@ -446,7 +446,9 @@
     }
 
     function galleryTitle(item) {
-      return item.title || item.model || item.provider_name || engineLabel(item.generation_engine);
+      if (item.title) return item.title;
+      if (item.is_external && (!item.generation_engine || item.generation_engine === "unknown")) return item.external_source?.name || "外部图库";
+      return item.model || item.provider_name || engineLabel(item.generation_engine);
     }
 
     function galleryTitleMarkup(item) {
