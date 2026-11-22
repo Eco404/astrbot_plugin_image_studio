@@ -292,7 +292,7 @@ def test_default_schema_is_independent_and_contains_only_supported_controls():
     assert set(schema) == {"size", "ratio", "count", "response_format"}
     assert schema["size"]["default"] == "1K"
     assert schema["count"]["default"] == 1
-    assert schema["count"]["max"] == 16
+    assert schema["count"]["max"] == 20
     schema["size"]["choices"].clear()
     assert agnes_parameter_schema()["size"]["choices"] == list(AGNES_SIZES)
 

@@ -121,8 +121,9 @@ def test_command_defaults_come_from_model_and_explicit_empty_negative_stays_empt
         ({"default": 0, "min": 2, "max": 8}, None, 2),
         ({"default": 2, "min": 3, "max": 8}, 1, 3),
         ({"default": 6}, None, 6),
+        ({"default": 6, "max": None}, 20, 20),
         ({}, None, 1),
-        ({}, 20, 16),
+        ({}, 20, 20),
     ],
 )
 def test_command_count_uses_model_limits_without_global_four_cap(

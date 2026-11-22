@@ -17,7 +17,7 @@
     const promptRequired = model => !active(model) || (model.prompt_required ?? model.comfyui_capabilities?.prompt_required ?? bindingList(model.comfyui).some(binding => binding.source === "prompt"));
     function totalParameters(parameters = {}) {
       const current = parameters?.count && typeof parameters.count === "object" ? parameters.count : {};
-      return { ...parameters, count: { type: "integer", label: "生图张数", description: "本次目标总张数，按工作流单次出图张数安排执行轮次。每轮只保留计划张数，超出截断，不足不补。", default: 1, min: 1, max: 16, step: 1, ...current, request_key: "count", refill_from_history: false } };
+      return { ...parameters, count: { type: "integer", label: "生图张数", description: "本次目标总张数，按工作流单次出图张数安排执行轮次。每轮只保留计划张数，超出截断，不足不补。", default: 1, min: 1, max: 20, step: 1, ...current, request_key: "count", refill_from_history: false } };
     }
     const option = (value, title, selected, disabled = false) => `<option value="${escape(value)}"${selected ? " selected" : ""}${disabled ? " disabled" : ""}>${escape(title)}</option>`;
     const nodeTitle = (id, node) => `#${id} · ${node?._meta?.title || node?.class_type || "节点"}`;

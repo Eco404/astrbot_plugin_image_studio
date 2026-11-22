@@ -98,10 +98,10 @@ async function matrix(browser, width) {
       assert.equal(await frame.locator('[data-model-field="max_concurrent_requests"]').inputValue(), "8");
       assert.equal(await frame.locator('[data-schema-default="count"]').inputValue(), "1");
       assert.equal(await frame.locator('[data-schema-default="concurrency"]').count(), 0);
-      assert.equal(await frame.locator('[data-schema-default="count"]').getAttribute("max"), ["gemini", "nai_direct"].includes(kind) ? "16" : "4", "existing count bounds are retained");
+      assert.equal(await frame.locator('[data-schema-default="count"]').getAttribute("max"), "20", "new models use the shared total count limit");
       await frame.locator('[data-model-field="max_concurrent_requests"]').fill("2");
       await frame.locator('[data-model-field="max_concurrent_requests"]').blur();
-      if (kind !== "nai_direct") {
+      if (["openai_images", "gemini"].includes(kind)) {
         await frame.locator("#discoverModelsButton").click();
         await frame.locator("#appNoticeMessage").filter({ hasText: "已获取" }).waitFor();
         assert.equal(await frame.locator('[data-model-field="native_batch_size"]').inputValue(), "4", "remote discovery fills models without manual capacity");
@@ -118,6 +118,10 @@ async function matrix(browser, width) {
         await frame.locator("#discoverModelsButton").click();
         await frame.locator("#appNoticeMessage").filter({ hasText: "已获取" }).waitFor();
         assert.equal(await frame.locator('[data-model-field="native_batch_size"]').inputValue(), "3", "remote discovery must preserve manually entered capacity");
+        await frame.locator('[data-model-field="native_batch_size"]').fill("4");
+        await frame.locator('[data-model-field="native_batch_size"]').blur();
+      } else if (kind === "custom_json") {
+        assert.equal(await frame.locator("#discoverModelsButton").count(), 0);
         await frame.locator('[data-model-field="native_batch_size"]').fill("4");
         await frame.locator('[data-model-field="native_batch_size"]').blur();
       }
