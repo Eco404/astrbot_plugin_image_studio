@@ -151,6 +151,20 @@ def test_empty_unused_size_does_not_create_a_reproduction_warning():
     assert result["warnings"] == []
 
 
+@pytest.mark.parametrize("choice", [" 2K ", "1024X1536 "])
+def test_size_choice_whitespace_removed_on_submission_is_restored(choice):
+    provider = policy_provider(
+        {"size": {"type": "select", "default": None, "choices": [choice]}}
+    )
+    result = resolve_parameters(
+        studio_content(size=choice.strip().lower()),
+        policy_settings(provider),
+        for_reproduction=True,
+    )
+    assert result["draft"]["size"] == choice
+    assert result["unmapped"] == {}
+
+
 def test_different_size_still_reports_incompatibility():
     provider = policy_provider(
         {"size": {"type": "select", "choices": ["1K"], "default": "1K"}}

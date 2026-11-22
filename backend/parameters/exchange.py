@@ -669,6 +669,7 @@ def _size_for_descriptor(value: Any, descriptor: dict[str, Any], *, nai: bool) -
     if not isinstance(value, str):
         return value
     dimensions = _NAI_SIZE_DIMENSIONS.get(value, value) if nai else value
+    dimensions = dimensions.strip()
     if not re.fullmatch(r"\d{2,5}[xX]\d{2,5}|[1-4][kK]", dimensions):
         return value
     return next(
@@ -676,7 +677,9 @@ def _size_for_descriptor(value: Any, descriptor: dict[str, Any], *, nai: bool) -
             choice
             for choice in choices
             if isinstance(choice, str)
-            and (_NAI_SIZE_DIMENSIONS.get(choice, choice) if nai else choice).lower()
+            and (_NAI_SIZE_DIMENSIONS.get(choice, choice) if nai else choice)
+            .strip()
+            .lower()
             == dimensions.lower()
         ),
         value,
