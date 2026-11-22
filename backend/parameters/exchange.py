@@ -33,6 +33,18 @@ _NOVELAI_IMAGE_FIELDS = frozenset(
     }
 )
 
+_NAI_SIZE_DIMENSIONS = {
+    "竖图": "832x1216",
+    "横图": "1216x832",
+    "方图": "1024x1024",
+    "2K竖图": "1088x1600",
+    "2K横图": "1600x1088",
+    "2K方图": "1344x1344",
+    "4K竖图": "1344x1984",
+    "4K横图": "1984x1344",
+    "4K方图": "1728x1728",
+}
+
 
 def _without_image_payloads(value: Any, removed: list[str], path: str = "") -> Any:
     """Copied settings must never turn embedded image bytes into draft parameters."""
@@ -630,11 +642,45 @@ def _declared_size(values: dict[str, Any], *, nai: bool = False) -> str:
     width, height = values.get("width"), values.get("height")
     if not width or not height:
         return ""
+    dimensions = f"{width}x{height}"
     if nai:
-        return {(832, 1216): "竖图", (1216, 832): "横图", (1024, 1024): "方图"}.get(
-            (width, height), f"{width}x{height}"
+        return next(
+            (name for name, size in _NAI_SIZE_DIMENSIONS.items() if size == dimensions),
+            dimensions,
         )
-    return f"{width}x{height}"
+    return dimensions
+
+
+def _size_for_descriptor(value: Any, descriptor: dict[str, Any], *, nai: bool) -> Any:
+    """Restore wire-normalized sizes using the spelling of a configured option."""
+
+    choices = [
+        item.get("value") if isinstance(item, dict) else item
+        for item in descriptor.get("choices") or []
+    ]
+    if value in choices:
+        return value
+    if value == "" and (
+        descriptor.get("nullable") is True
+        or ("default" in descriptor and descriptor["default"] is None)
+        or None in choices
+    ):
+        return None
+    if not isinstance(value, str):
+        return value
+    dimensions = _NAI_SIZE_DIMENSIONS.get(value, value) if nai else value
+    if not re.fullmatch(r"\d{2,5}[xX]\d{2,5}|[1-4][kK]", dimensions):
+        return value
+    return next(
+        (
+            choice
+            for choice in choices
+            if isinstance(choice, str)
+            and (_NAI_SIZE_DIMENSIONS.get(choice, choice) if nai else choice).lower()
+            == dimensions.lower()
+        ),
+        value,
+    )
 
 
 def resolve_parameters(
@@ -1089,17 +1135,7 @@ def resolve_parameters(
         if key in source:
             supplied[key] = source[key]
     if is_official and isinstance(supplied.get("size"), str):
-        supplied["size"] = {
-            "竖图": "832x1216",
-            "横图": "1216x832",
-            "方图": "1024x1024",
-            "2K竖图": "1088x1600",
-            "2K横图": "1600x1088",
-            "2K方图": "1344x1344",
-            "4K竖图": "1344x1984",
-            "4K横图": "1984x1344",
-            "4K方图": "1728x1728",
-        }.get(supplied["size"], supplied["size"])
+        supplied["size"] = _NAI_SIZE_DIMENSIONS.get(supplied["size"], supplied["size"])
     if "negative_prompt" in source:
         supplied["negative_prompt"] = source["negative_prompt"]
     elif not exact_snapshot and draft["negative_prompt"]:
@@ -1142,7 +1178,7 @@ def resolve_parameters(
             )
         )
         if not name:
-            if key == "negative_prompt":
+            if key == "negative_prompt" or (key == "size" and value == ""):
                 continue
             unmapped[key] = value
             continue
@@ -1151,6 +1187,8 @@ def resolve_parameters(
             for_reproduction and not parameter_flag(descriptor, "refill_from_history")
         ):
             continue
+        if descriptor.get("request_key", name) == "size":
+            value = _size_for_descriptor(value, descriptor, nai=is_nai)
         choices = descriptor.get("choices")
         valid = not isinstance(choices, list) or any(
             str(item.get("value") if isinstance(item, dict) else item) == str(value)
