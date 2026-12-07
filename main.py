@@ -367,6 +367,9 @@ class ImageStudioPlugin(Star):
     async def _api_import_inspect(self) -> Any:
         return await self._import_api()._api_import_inspect()
 
+    async def _api_import_inspect_image(self) -> Any:
+        return await self._import_api()._api_import_inspect_image()
+
     async def _api_import_node_rules(self) -> Any:
         return await self._import_api()._api_import_node_rules()
 

@@ -63,7 +63,7 @@ async function expand(card) { const details = card.locator(".import-prompt-candi
 async function chooseOutput(page, card, value) {
   const select = card.locator("[data-import-output]");
   const index = await select.evaluate((node, target) => Array.from(node.options).findIndex((option) => option.value === target), value);
-  const response = page.waitForResponse((item) => item.url().includes("/imports/inspect") && item.request().postDataJSON()?.output_node_id === value);
+  const response = page.waitForResponse((item) => item.url().endsWith("/imports/inspect") && item.request().postDataJSON()?.output_node_id === value);
   await card.locator(".import-output-choice .studio-select-trigger").click();
   await page.frameLocator("#studio").locator(`.studio-select-menu [data-option-index="${index}"]`).click();
   await response; await ready(page.frameLocator("#studio"));

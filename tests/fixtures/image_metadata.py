@@ -7,6 +7,7 @@ The image is written to stdout for Playwright's in-memory file upload API.
 from __future__ import annotations
 
 import argparse
+import gzip
 import io
 import json
 import sys
@@ -86,7 +87,7 @@ def comfyui_metadata() -> dict[str, str]:
 
 def image_bytes(kind: str, nonce: str = "fixture") -> bytes:
     image = Image.new("RGB", (96, 128), (112, 152, 173))
-    if kind == "novelai":
+    if kind in {"novelai", "novelai-stealth"}:
         fields = {
             "Software": "NovelAI",
             "Comment": json.dumps(
@@ -109,9 +110,24 @@ def image_bytes(kind: str, nonce: str = "fixture") -> bytes:
         fields = {
             "parameters": "synthetic mountains\nNegative prompt: low quality\nSteps: 20, Sampler: Euler, CFG scale: 7, Seed: 1234, Size: 96x128, Model: synthetic-model"
         }
+    elif kind == "plain":
+        fields = {}
     else:
         raise ValueError(f"Unsupported synthetic image kind: {kind}")
     output = io.BytesIO()
+    if kind == "novelai-stealth":
+        fields["BrowserFixture"] = nonce
+        payload = gzip.compress(json.dumps(fields).encode("utf-8"), mtime=0)
+        frame = b"stealth_pngcomp" + (len(payload) * 8).to_bytes(4, "big") + payload
+        image = image.convert("RGBA")
+        pixels = image.load()
+        for position in range(len(frame) * 8):
+            x, y = divmod(position, image.height)
+            pixel = pixels[x, y]
+            bit = (frame[position // 8] >> (7 - position % 8)) & 1
+            pixels[x, y] = (*pixel[:3], (pixel[3] & 0xFE) | bit)
+        image.save(output, "PNG")
+        return output.getvalue()
     if kind.endswith("-webp") or kind == "a1111":
         exif = Image.Exif()
         exif[270] = nonce
@@ -132,7 +148,17 @@ def image_bytes(kind: str, nonce: str = "fixture") -> bytes:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("kind", choices=("novelai", "comfyui", "comfyui-webp", "a1111"))
+    parser.add_argument(
+        "kind",
+        choices=(
+            "novelai",
+            "novelai-stealth",
+            "comfyui",
+            "comfyui-webp",
+            "a1111",
+            "plain",
+        ),
+    )
     parser.add_argument("nonce", nargs="?", default="fixture")
     args = parser.parse_args()
     sys.stdout.buffer.write(image_bytes(args.kind, args.nonce))

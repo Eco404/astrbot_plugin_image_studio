@@ -27,7 +27,8 @@ from ..metadata.comfyui.user_rules import (
     prepare_rule,
     use_rules,
 )
-from ..metadata.parser import parse_metadata_fields
+from ..media.images import _validate_import_content
+from ..metadata.parser import parse_image_metadata, parse_metadata_fields
 from ..media.files import _atomic_write
 
 LOG_TAG = "[ImageStudio]"
@@ -68,6 +69,26 @@ class ImportsAPI:
                 )
             return json_response(result)
         except (ValueError, TypeError, OverflowError) as exc:
+            return error_response(str(exc), status_code=400)
+
+    async def _api_import_inspect_image(self) -> Any:
+        """Parse original bytes with import rules, without staging or saving images."""
+
+        files = await web_request.files()
+        upload = files.get("file")
+        if upload is None:
+            return error_response("缺少图片文件", status_code=400)
+        limit = 30 * 1024 * 1024
+        if upload.content_length is not None and upload.content_length > limit:
+            return error_response("导入图片不能超过 30 MB", status_code=400)
+        raw = await upload.read(limit + 1)
+        try:
+            await asyncio.to_thread(_validate_import_content, raw)
+            rules = await asyncio.to_thread(load_rules, self.store.data_dir)
+            with use_rules(rules):
+                result = await asyncio.to_thread(parse_image_metadata, raw)
+            return json_response(result)
+        except (ValueError, TypeError, OverflowError, RecursionError) as exc:
             return error_response(str(exc), status_code=400)
 
     @staticmethod

@@ -94,11 +94,11 @@ async function verify(browser, engine, width) {
   const errors = [], inspections = new Map();
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("response", async (response) => {
-    if (!response.url().endsWith("/imports/inspect") || !response.ok()) return;
+    if (!/\/imports\/inspect(?:-image)?$/.test(response.url()) || !response.ok()) return;
     try {
-      const metadata = response.request().postDataJSON()?.metadata;
-      const kind = JSON.parse(metadata?.workflow || "{}").extra?.kind;
-      if (kind) { const body = await response.json(); inspections.set(kind, (body.data || body).normalized); }
+      const body = await response.json(), parsed = body.data || body;
+      const kind = JSON.parse(parsed.raw.workflow || "{}").extra?.kind;
+      if (kind) inspections.set(kind, parsed.normalized);
     } catch (error) { errors.push(error.message); }
   });
   try {

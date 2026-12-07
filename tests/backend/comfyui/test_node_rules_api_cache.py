@@ -79,7 +79,7 @@ def write_rules(path, rules):
 def test_rule_api_preview_save_conflict_delete_and_validation(tmp_path):
     async def run():
         app = await create_app(tmp_path, seed=False)
-        body, _ = fixture()
+        body, data = fixture()
         rule_file = app.state.plugin.store.data_dir / "comfyui_parser_rules.json"
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
@@ -107,6 +107,12 @@ def test_rule_api_preview_save_conflict_delete_and_validation(tmp_path):
             assert stale.status_code == 409
             inspected = await client.post(PREFIX + "imports/inspect", json=body)
             assert inspected.json()["normalized"]["prompt"] == "sunrise"
+            inspected_image = await client.post(
+                PREFIX + "imports/inspect-image",
+                files={"file": ("workflow.png", data, "image/png")},
+            )
+            assert inspected_image.status_code == 200, inspected_image.text
+            assert inspected_image.json()["normalized"]["prompt"] == "sunrise"
             bad = await client.post(
                 PREFIX + "imports/node-rules/preview",
                 json={**body, "rule": {**body["rule"], "role": "positive"}},

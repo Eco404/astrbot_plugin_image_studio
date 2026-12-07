@@ -29,8 +29,10 @@ def test_comfy_inspect_and_upload_require_valid_save_selection(tmp_path):
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:
             parsed = await client.post(
-                PREFIX + "imports/inspect", json={"metadata": raw}
+                PREFIX + "imports/inspect-image",
+                files={"file": ("multi.png", data, "image/png")},
             )
+            raw = parsed.json()["raw"]
             assert (
                 parsed.status_code == 200
                 and parsed.json()["normalized"]["requires_output_selection"]

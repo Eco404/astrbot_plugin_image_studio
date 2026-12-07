@@ -166,7 +166,8 @@ async function opened(browser, test) {
       await frame.locator("#importFiles").setInputFiles(testFiles);
       await frame.locator(".import-card").nth(2).waitFor();
       await frame.locator("#confirmImportButton:not(:disabled)").waitFor();
-      assert.equal(calls.filter(url => url.includes("/upload/")).length, 0, "no image uploads before confirmation");
+      assert.equal(calls.filter(url => url.includes("/upload/")).length, 0, "no staging uploads before confirmation");
+      assert.equal(calls.filter(url => url.endsWith("/imports/inspect-image")).length, 3, "preview inspects original bytes on the server");
       const engines = await frame.locator('[data-import-field="generation_engine"]').evaluateAll(items => items.map(item => item.value));
       assert.deepEqual(engines, ["novelai", "comfyui", "a1111"]);
       const malicious = 'model" autofocus onfocus="window.__metadataExecuted=true';

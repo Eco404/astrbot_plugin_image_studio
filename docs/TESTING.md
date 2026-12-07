@@ -92,6 +92,8 @@ python scripts/verify.py --webui logs mode_defaults parameter_policy settings_ma
 
 图片元数据回归使用 `tests/fixtures/image_metadata.py` 生成最小合成样例，经 `tests/support/webui_fixtures.cjs` 提供给浏览器；NovelAI、ComfyUI、A1111 与 WebP 导入分支不再因本地 `data/image/` 缺少真实图片而跳过。私人图库样本仅用于另行授权的额外验证，不进入仓库或安装包。后端复用 ComfyUI 运行环境和图库图片生成器分别位于 `tests/support/comfy_runtime.py`、`gallery_images.py`，无需从其他测试文件导入这些公共夹具。
 
+`test_import_inspection.py` 和 `--webui import_inspection` 覆盖原图检查与入库的一致性，包括 NovelAI 常规／隐写参数、ComfyUI PNG／WebP、A1111 EXIF、无生图参数图片、读取失败及检查期间移除图片。检查请求使用原始图片字节，不创建导入暂存或画廊记录；用户手动修改在确认入库后保留。ComfyUI 分支与规则操作分别由 `import_batch_choices`、`import_snapshot_matching` 和 `node_rules` 覆盖。
+
 ## 隔离、超时和结果
 
 对话工具回归覆盖工具定义中的模型选择与调用前提、同轮能力复用、模式参数/中文字段/数值约束、ComfyUI 持久任务与会话鉴权、任务恢复和显式幂等、结果来源说明、资产登记重试及复制部分成功。人格提示词和其他插件上下文不应被追加或改写。ComfyUI 使用假客户端暂停和释放执行、注入错误，并检查实际提交次数；这不代表真实服务商生图或真实 LLM 选型已经验证。
