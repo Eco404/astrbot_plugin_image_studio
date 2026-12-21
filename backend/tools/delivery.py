@@ -11,6 +11,11 @@ from astrbot.core.agent.tool import ToolSet
 STATE_KEY = "_image_studio_delivery_tools"
 _BLOCKED = frozenset({"send_message_to_user", "pc_send_current_media"})
 _SENDER = "image_studio_send_output"
+_RUNNER_VIEWS = (
+    "_skill_like_raw_tool_set",
+    "_light_tool_set",
+    "_tool_schema_param_set",
+)
 
 
 class _DeliveryToolSet(ToolSet):
@@ -117,19 +122,23 @@ def _can_deliver(state: _DeliveryState) -> bool:
     if not _has_sender(getattr(state.request, "func_tool", None)):
         return False
     runner = _live_runner(state)
-    if runner is not None and runner.tool_schema_mode == "skills_like":
-        return _has_sender(runner._skill_like_raw_tool_set) and _has_sender(
-            runner._tool_schema_param_set
-        )
-    return True
+    if runner is None or runner.tool_schema_mode != "skills_like":
+        return True
+    # Before 4.30 the runner keeps a separate executable set. Newer runners
+    # execute request.func_tool and build the two schema views lazily.
+    return all(
+        view is None or _has_sender(view)
+        for view in (getattr(runner, attr, None) for attr in _RUNNER_VIEWS)
+    )
 
 
 def _synchronize(state: _DeliveryState) -> None:
     _isolate(state, state.request, "func_tool")
     runner = _live_runner(state)
     if runner is not None:
-        _isolate(state, runner, "_skill_like_raw_tool_set")
-        _isolate(state, runner, "_tool_schema_param_set")
+        for attr in _RUNNER_VIEWS:
+            _isolate(state, runner, attr)
+        _isolate(state, state.context, "tools")
     if state.protected and _can_deliver(state):
         for view in state.owned.views:
             view.tools = [tool for tool in view.tools if tool.name not in _BLOCKED]

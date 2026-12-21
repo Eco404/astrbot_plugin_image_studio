@@ -93,7 +93,8 @@ def test_success_filters_host_schema_and_execution_only_for_this_message(schema_
             agent_hooks=BaseAgentRunHooks(),
             tool_schema_mode=schema_mode,
         )
-        full_before = runner._skill_like_raw_tool_set or req.func_tool
+        full_before = getattr(runner, "_skill_like_raw_tool_set", None) or req.func_tool
+        light_before = runner._func_tool_for_provider()
         second_event, second_req = await prepare(instance, master)
         await instance.image_studio_get_capabilities(event, mode="text2img")
         await instance.image_studio_get_capabilities(event, query_type="search")
@@ -110,9 +111,13 @@ def test_success_filters_host_schema_and_execution_only_for_this_message(schema_
         )
         assert not result.isError
         assert set(runner._func_tool_for_provider().names()) == ALLOWED
+        assert set(light_before.names()) == ALLOWED
         assert set(full_before.names()) == ALLOWED
         if schema_mode == "skills_like":
-            assert set(runner._tool_schema_param_set.names()) == ALLOWED
+            parameters = runner._tool_schema_param_set
+            if parameters is None:
+                parameters = req.func_tool.get_param_only_tool_set()
+            assert set(parameters.names()) == ALLOWED
         # Even a stale/hallucinated call from the previous schema cannot execute.
         for name in BLOCKED:
             response = LLMResponse(
@@ -162,6 +167,8 @@ def test_same_response_cannot_send_through_old_route_after_generating(schema_mod
 
         async def text_chat(**kwargs):
             parameter_queries.append(set(kwargs["func_tool"].names()))
+            if len(parameter_queries) <= (2 if schema_mode == "skills_like" else 1):
+                return response
             return LLMResponse(
                 role="assistant",
                 tools_call_name=["web_search"],
@@ -171,7 +178,9 @@ def test_same_response_cannot_send_through_old_route_after_generating(schema_mod
 
         runner = ToolLoopAgentRunner()
         await runner.reset(
-            provider=SimpleNamespace(provider_config={}, text_chat=text_chat),
+            provider=SimpleNamespace(
+                provider_config={}, text_chat=text_chat, get_model=lambda: "test-model"
+            ),
             request=req,
             run_context=ContextWrapper(context=None),
             tool_executor=Executor(),
@@ -186,13 +195,10 @@ def test_same_response_cannot_send_through_old_route_after_generating(schema_mod
             tools_call_args=[{} for _ in names],
             tools_call_ids=["call-" + n for n in names],
         )
-        outputs = [part async for part in runner._handle_function_tools(req, response)]
+        async for _ in runner.step():
+            pass
         assert executed == ["image_studio_generate"]
-        blocks = [
-            block
-            for output in outputs
-            for block in (output.tool_call_result_blocks or [])
-        ]
+        blocks = [msg for msg in runner.run_context.messages if msg.role == "tool"]
         assert len(blocks) == 3
         assert all("not found" in block.content for block in blocks[1:])
         if schema_mode == "skills_like":
@@ -204,7 +210,7 @@ def test_same_response_cannot_send_through_old_route_after_generating(schema_mod
                 tools_call_ids=["search", "send"],
             )
             await runner._resolve_tool_exec(mixed)
-            assert parameter_queries == [{"web_search"}]
+            assert parameter_queries == [ALLOWED | BLOCKED, set(names), {"web_search"}]
 
     asyncio.run(run())
 

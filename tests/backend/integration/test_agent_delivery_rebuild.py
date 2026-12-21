@@ -40,8 +40,13 @@ def _replace_runner_tools(runner, shared):
             shared.get_light_tool_set(),
             shared.get_param_only_tool_set(),
         )
-        runner.req.func_tool = light
-        runner._skill_like_raw_tool_set = shared
+        if hasattr(runner, "_skill_like_raw_tool_set"):
+            runner.req.func_tool = light
+            runner._skill_like_raw_tool_set = shared
+        else:
+            runner.req.func_tool = shared
+            runner._light_tool_set = light
+            runner.run_context.tools = shared
         runner._tool_schema_param_set = parameters
         return [shared, light, parameters]
     runner.req.func_tool = shared
@@ -51,7 +56,11 @@ def _replace_runner_tools(runner, shared):
 def _assert_protected(runner):
     assert set(runner.req.func_tool.names()) == ALLOWED
     if runner.tool_schema_mode == "skills_like":
-        assert set(runner._skill_like_raw_tool_set.names()) == ALLOWED
+        if hasattr(runner, "_skill_like_raw_tool_set"):
+            assert set(runner._skill_like_raw_tool_set.names()) == ALLOWED
+        else:
+            assert set(runner._light_tool_set.names()) == ALLOWED
+            assert set(runner.run_context.tools.names()) == ALLOWED
         assert set(runner._tool_schema_param_set.names()) == ALLOWED
 
 
@@ -100,7 +109,9 @@ async def _runner(
 
     runner = ToolLoopAgentRunner()
     await runner.reset(
-        provider=SimpleNamespace(provider_config={}, text_chat=chat),
+        provider=SimpleNamespace(
+            provider_config={}, text_chat=chat, get_model=lambda: "test-model"
+        ),
         request=request,
         run_context=ContextWrapper(context=SimpleNamespace(event=event)),
         tool_executor=Executor(),
@@ -252,11 +263,15 @@ def test_missing_executable_studio_sender_keeps_other_senders(adapter, missing_s
                 _response(["image_studio_generate", "send_message_to_user"], "first")
             ],
         )
-        target = (
-            scope.runner._skill_like_raw_tool_set
-            if missing_set == "raw"
-            else scope.runner._tool_schema_param_set
-        )
+        runner = scope.runner
+        if missing_set == "raw":
+            target = getattr(runner, "_skill_like_raw_tool_set", runner.req.func_tool)
+        else:
+            if runner._tool_schema_param_set is None:
+                runner._tool_schema_param_set = (
+                    runner.req.func_tool.get_param_only_tool_set()
+                )
+            target = runner._tool_schema_param_set
         target.remove_tool("image_studio_send_output")
         await step(scope.runner)
         assert scope.executed == ["image_studio_generate", "send_message_to_user"]

@@ -49,10 +49,12 @@ from astrbot_plugin_image_studio.backend.tools.capabilities import (
     _llm_parameter_descriptor,
 )
 from fastapi.responses import FileResponse
-
-PNG = base64.b64decode(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9JZq4AAAAASUVORK5CYII="
+from astrbot_plugin_image_studio.tests.support.comfy_runtime import (
+    image as sample_image,
 )
+
+PNG = sample_image("red").data
+PREVIEW = sample_image("blue")
 
 
 def settings() -> RuntimeSettings:
@@ -87,7 +89,7 @@ class FakeAgentAssetStore:
                 asset_id=f"{index + 1:064x}",
                 mime_type=image.mime_type,
                 size_bytes=len(image.data),
-                preview=GeneratedImage(b"preview", "image/webp"),
+                preview=PREVIEW,
             )
             for index, image in enumerate(images)
         )
@@ -411,7 +413,7 @@ def test_llm_tool_image_return_modes_preserve_original_asset_path() -> None:
         for item in original_result.content
         if isinstance(item, mcp.types.ImageContent)
     )
-    assert base64.b64decode(preview_image.data) == b"preview"
+    assert base64.b64decode(preview_image.data) == PREVIEW.data
     assert base64.b64decode(original_image.data) == PNG
     assert not any(
         isinstance(item, mcp.types.ImageContent) for item in asset_result.content
@@ -852,6 +854,59 @@ def test_image_studio_sender_materializes_asset_to_local_workspace(
         assert payload["workspace_paths"] == ["image-studio-assets/panel.png"]
         assert (workspace / payload["workspace_paths"][0]).read_bytes() == PNG
         assert event.sent == []
+
+    asyncio.run(run())
+
+
+def test_sandbox_copy_and_delivery_use_current_session(tmp_path, monkeypatch):
+    try:
+        from astrbot.core.astr_agent_runtime.computer import computer_client
+    except ModuleNotFoundError:
+        from astrbot.core.computer import computer_client
+
+    async def run():
+        plugin = object.__new__(ImageStudioPlugin)
+        plugin._settings = settings()
+        plugin.store = FakeAgentAssetStore()
+        plugin.store.delivery_dir = tmp_path / "delivery"
+        plugin.context = SimpleNamespace(
+            get_config=lambda **_: {
+                "provider_settings": {"computer_use_runtime": "sandbox"}
+            }
+        )
+        event = ToolEvent()
+        sessions = []
+
+        async def upload(path, name):
+            assert path.endswith("image-studio-original-1.png")
+            return {"success": True, "file_path": "/workspace/" + name}
+
+        async def download(remote_path, local_path):
+            assert remote_path == "/workspace/panel.png"
+            Path(local_path).write_bytes(PNG)
+
+        async def get_booter(context, session_id):
+            assert context is plugin.context
+            sessions.append(session_id)
+            return SimpleNamespace(upload_file=upload, download_file=download)
+
+        monkeypatch.setattr(computer_client, "get_booter", get_booter)
+        copied = await plugin.image_studio_send_output(
+            event,
+            destination="workspace",
+            messages=[{"type": "image", "asset_id": f"{1:064x}", "name": "panel.png"}],
+        )
+        assert not copied.isError
+        paths = json.loads(copied.content[0].text)["workspace_paths"]
+        assert paths == ["/workspace/panel.png"] and not event.sent
+        sent = await plugin.image_studio_send_output(
+            event,
+            destination="session",
+            messages=[{"type": "image", "path": paths[0]}],
+        )
+        assert not sent.isError and len(event.sent) == 1
+        assert sessions == [event.unified_msg_origin] * 2
+        assert not list(plugin.store.delivery_dir.iterdir())
 
     asyncio.run(run())
 
