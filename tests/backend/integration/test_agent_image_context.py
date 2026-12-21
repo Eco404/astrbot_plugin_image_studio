@@ -5,6 +5,7 @@ import base64
 import copy
 from dataclasses import replace
 from functools import wraps
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -130,6 +131,7 @@ async def make_runner(
     runner = ToolLoopAgentRunner()
     await runner.reset(
         provider=SimpleNamespace(
+            get_model=lambda: "test-model",
             provider_config={
                 "modalities": [] if image_support else ["text", "tool_use"]
             },
@@ -241,13 +243,34 @@ def test_other_events_and_unregistered_plugin_results_remain_unchanged(adapter):
     asyncio.run(run())
 
 
-def test_unknown_host_layout_falls_back_without_partial_rewrite(adapter, monkeypatch):
+@pytest.mark.parametrize(
+    "mismatch", ["caption", "image_id", "call_id", "index", "suffix"]
+)
+def test_unknown_host_layout_falls_back_without_partial_rewrite(
+    adapter, monkeypatch, mismatch
+):
     original_finish = adapter._finish_step
     snapshots = []
 
     def altered_layout(runner, *, completed):
         if completed and runner.run_context.messages[-1].role == "user":
-            runner.run_context.messages[-1].content[-2].text = "Changed host caption"
+            tool, images = runner.run_context.messages[-2:]
+            caption, image = images.content[-2:]
+            if mismatch == "caption":
+                caption.text = "Changed host caption"
+            elif mismatch == "image_id":
+                image.image_url.id = "other.png"
+            else:
+                path = image.image_url.id
+                name = {
+                    "call_id": "another_call_2",
+                    "index": f"{tool.tool_call_id}_3",
+                    "suffix": f"{tool.tool_call_id}_2_invalid",
+                }[mismatch]
+                changed = str(Path(path).with_name(name + ".png"))
+                tool.content = tool.content.replace(path, changed)
+                caption.text = caption.text.replace(path, changed)
+                image.image_url.id = changed
             snapshots.extend(m.model_dump() for m in runner.run_context.messages)
         original_finish(runner, completed=completed)
 
@@ -262,6 +285,44 @@ def test_unknown_host_layout_falls_back_without_partial_rewrite(adapter, monkeyp
         assert "Use send_message_to_user" in str(runner.run_context.messages)
         assert not event.get_extra(STATE_KEY).pending
         assert len(adapter.warnings) == 1
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        ", preview 3x3 montage",
+        ", preview resized to 512x512 from original 1024x1024 (multiply coordinates by 2.00 for original)",
+        " (omitted: batch size limit reached)",
+    ],
+)
+def test_host_image_notes_survive_in_mixed_original_results(adapter, monkeypatch, note):
+    original_finish = adapter._finish_step
+    omitted = "omitted" in note
+
+    def host_note(runner, *, completed):
+        parts = runner.run_context.messages[-1].content
+        parts[0].text = parts[0].text[:-1] + note + "]"
+        if omitted:
+            parts.pop(1)
+        original_finish(runner, completed=completed)
+
+    monkeypatch.setattr(adapter, "_finish_step", host_note)
+
+    async def run():
+        runner, _, _, _ = await make_runner(
+            adapter, ["image_studio_generate"], mode="original", results_per_call=2
+        )
+        await step(runner)
+        tool, images = runner.run_context.messages[-2:]
+        assert "Use send_message_to_user" not in tool.content
+        first = images.content[0].text
+        assert note in first and f"asset_id={1:064x}" in first
+        assert ("附图已省略" if omitted else "预览") in first
+        assert "原图" in images.content[-2].text
+        assert f"asset_id={2:064x}" in images.content[-2].text
+        assert not adapter.warnings
 
     asyncio.run(run())
 

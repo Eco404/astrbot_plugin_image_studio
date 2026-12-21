@@ -21,6 +21,11 @@ _CACHE_NOTICE = re.compile(
     r"Review the image below\. Use send_message_to_user to send it to the user "
     r"if satisfied, with type='image' and path='\1'\."
 )
+_IMAGE_HEADER = re.compile(
+    r"\[Image from tool '([^'\n]+)', path='([^'\n]+)'"
+    r"(?:(, preview (?:3x3 montage|resized to [^\]\n]+))|"
+    r"( \(omitted: [^\]\n]+\)))?\]"
+)
 
 
 @dataclass
@@ -238,18 +243,15 @@ def _rewrite_current_results(
             if notice is None:
                 raise ValueError("unknown image cache notice")
             path = notice.group(1)
-            if Path(path).stem != f"{message.tool_call_id}_{image_index}":
+            expected = f"{message.tool_call_id}_{image_index}"
+            if not re.fullmatch(
+                re.escape(expected) + r"(?:_[0-9a-f]{32})?", Path(path).stem
+            ):
                 raise ValueError("image belongs to a different call")
-            header = f"[Image from tool '{name}', path='{path}']"
-            if header in captions:
+            key = (name, path)
+            if key in captions:
                 raise ValueError("duplicate image caption")
-            size = "预览" if item.detail == "preview" else "原图"
-            description = (
-                f"Image Studio 生成结果（{size}）：由你调用生图工具生成。本次工具调用未向用户发送图片。"
-                if item.origin == "tool_generated"
-                else f"Image Studio 已有图片（{size}）：本次只查看，未生成或发送图片。"
-            )
-            captions[header] = (path, f"{header}\n{description} asset_id={asset_id}")
+            captions[key] = (item, asset_id)
             tail = tail[notice.end() :]
         # Preserve host repeated-call warnings and follow-up messages verbatim.
         changes.append((message, "content", item.text + tail))
@@ -263,19 +265,36 @@ def _rewrite_current_results(
             raise ValueError("unknown image message format")
         found = set()
         for index, part in enumerate(parts):
-            header = getattr(part, "text", None)
-            if header not in captions:
+            header = getattr(part, "text", "")
+            match = _IMAGE_HEADER.fullmatch(header)
+            if not match:
                 continue
-            path, replacement = captions[header]
+            name, path, preview, omitted = match.groups()
+            key = (name, path)
+            if key not in captions:
+                continue
+            item, asset_id = captions[key]
             image = parts[index + 1] if index + 1 < len(parts) else None
-            if (
-                header in found
-                or getattr(image, "type", None) != "image_url"
-                or getattr(image.image_url, "id", None) != path
+            if key in found or (
+                not omitted
+                and (
+                    getattr(image, "type", None) != "image_url"
+                    or getattr(image.image_url, "id", None) != path
+                )
             ):
                 raise ValueError("image caption and image do not match")
-            found.add(header)
-            changes.append((part, "text", replacement))
+            found.add(key)
+            size = "预览" if preview or item.detail == "preview" else "原图"
+            if omitted:
+                size = "附图已省略"
+            description = (
+                f"Image Studio 生成结果（{size}）：由你调用生图工具生成。本次工具调用未向用户发送图片。"
+                if item.origin == "tool_generated"
+                else f"Image Studio 已有图片（{size}）：本次只查看，未生成或发送图片。"
+            )
+            changes.append(
+                (part, "text", f"{header}\n{description} asset_id={asset_id}")
+            )
         if found != captions.keys():
             raise ValueError("some image captions are missing")
     for target, attribute, value in changes:

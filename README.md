@@ -2,9 +2,9 @@
 
 在 AstrBot 中生成、编辑和管理图片。既能打开 WebUI 调整参数，也能在聊天中使用指令，或让 Agent 把生图作为任务中的一步，继续改图、拼接和制作其他作品。
 
-当前正式版本为 **1.5.3**。正式安装包见 [Releases](https://github.com/Eco404/astrbot_plugin_image_studio/releases)，完整变化见 [更新记录](CHANGELOG.md)。
+当前正式版本为 **1.6.0**。正式安装包见 [Releases](https://github.com/Eco404/astrbot_plugin_image_studio/releases)，完整变化见 [更新记录](CHANGELOG.md)。
 
-导入预览与入库使用同一套解析逻辑，支持 NovelAI 隐写参数。修复尺寸复现和生成来源显示，内置单次任务总张数上限为 20 张；图生图完成后保留当前参考图，便于连续调整生成。沿用正式数据库 v4，无新增数据库结构迁移。
+本版修复了 AstrBot 4.30 下的插件加载、两阶段工具调用（`skills_like`）和工具附图说明问题。从 1.4.x 或 1.5.x 升级时沿用数据库 v4，无需迁移。
 
 ![Image Studio 生图工作台](docs/images/generate.png)
 
@@ -28,7 +28,9 @@
 
 ### 1. 安装插件
 
-本版适用于 **AstrBot 4.26.5 至 4.29.x、Python 3.12+**。AstrBot 4.30 调整了沙箱模块路径，本版无法加载。另需可用的图片生成服务，模型服务的密钥和费用由对应服务商提供。
+需要 **AstrBot 4.26.5 或更新版本、Python 3.12+**，以及可用的图片生成服务。模型服务的密钥和费用由对应服务商提供。
+
+使用 AstrBot 4.30 时，请将 Image Studio 升级至 **1.6.0** 或以上版本。若升级 AstrBot 后提示找不到 `astrbot.core.computer`，更新插件即可，无需额外安装依赖。
 
 在 AstrBot 的插件管理中通过仓库地址安装：
 

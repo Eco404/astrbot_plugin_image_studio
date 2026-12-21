@@ -18,7 +18,6 @@ from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.message_components import File, Image, Plain, Record, Reply, Video
 from astrbot.api.star import Context, Star, StarTools, register
-from astrbot.core.computer.computer_client import get_booter
 from astrbot.core.utils.quoted_message import extract_quoted_message_images
 from astrbot.core.workspace import (
     default_workspace_root,
@@ -82,7 +81,7 @@ class _ReferenceInputError(ValueError):
     PLUGIN_NAME,
     "econeco",
     "多服务商 AI 生图与图库工作台，支持 OpenAI、Gemini、Agnes AI、ComfyUI 工作流、NovelAI 官方、NAI 第三方及自定义接口。支持对话生图改图、并发批量生成、图片参数导入与工作流复现，可扫描 nai-image 插件图库及自定义目录，统一浏览和管理图片。WebUI 适配桌面与手机。",
-    "1.5.3",
+    "1.6.0",
 )
 class ImageStudioPlugin(Star):
     """Own Image Studio configuration, generation, gallery, and tool APIs."""
@@ -1419,7 +1418,7 @@ class ImageStudioPlugin(Star):
             else None
         )
         booter = (
-            await get_booter(self.context, event.unified_msg_origin)
+            await _sandbox_booter(self.context, event.unified_msg_origin)
             if runtime == "sandbox"
             else None
         )
@@ -1514,7 +1513,9 @@ class ImageStudioPlugin(Star):
                     components.append(_url_component(kind, url, item.get("name")))
                     continue
                 if runtime == "sandbox" and booter is None:
-                    booter = await get_booter(self.context, event.unified_msg_origin)
+                    booter = await _sandbox_booter(
+                        self.context, event.unified_msg_origin
+                    )
                 local_path = await _resolve_delivery_path(
                     path,
                     runtime=runtime,
@@ -1533,6 +1534,21 @@ class ImageStudioPlugin(Star):
                 except OSError:
                     pass
         return len(components)
+
+
+async def _sandbox_booter(context: Context, session_id: str):
+    try:
+        from astrbot.core.astr_agent_runtime.computer.computer_client import get_booter
+    except ModuleNotFoundError as exc:
+        if exc.name not in {
+            "astrbot.core.astr_agent_runtime",
+            "astrbot.core.astr_agent_runtime.computer",
+            "astrbot.core.astr_agent_runtime.computer.computer_client",
+        }:
+            raise
+        from astrbot.core.computer.computer_client import get_booter
+
+    return await get_booter(context, session_id)
 
 
 def _generation_model_ref(value: Any) -> str:

@@ -108,6 +108,18 @@ python scripts/verify.py --webui logs mode_defaults parameter_policy settings_ma
 
 查看 LLM trace 时，应检查工具执行后下一次模型请求的消息列表（Provider 接口参数为 `contexts`）。AstrBot 的工具日志及中间 `tool_call_result` 事件在包装修正前产生，仍显示旧说明不等于模型收到旧说明。自动化回归使用模拟结果，不调用真实 LLM、生图或发送服务；实机证据单独记录如下。
 
+### AstrBot 4.30 兼容性
+
+1.6.0 正式版在 AstrBot 源码 `a40a71592` 上通过 2,856 项 Python 回归、静态检查和安装包校验。在 AstrBot 4.29.4、4.30.0、4.30.5 三个正式标签上各通过 263 项工具集成测试。正式版 ZIP 在上述四个环境以及 4.26.5 上均完成独立初始化、接口注册及卸载。验证使用模拟服务，不调用真实生图接口或向聊天平台发送消息。
+
+使用 `python scripts/verify.py --backend --astrbot-root /path/to/AstrBot` 指定宿主源码，分别验证旧版和新版。运行目录由脚本隔离。安装包需另行解压到独立目录，确认从该目录初始化插件，注册 61 个 Web 接口和 5 个工具，并能正常卸载。
+
+- `test_service_and_tool.py` 使用当前宿主的沙箱模块和模拟文件传输，验证同一会话上传、下载及临时文件回收。
+- `test_agent_delivery_scope.py` 和 `test_agent_delivery_rebuild.py` 覆盖普通模式与两阶段工具模式、按需创建的简略和参数列表、同批执行、后续请求及其他插件替换工具集合。
+- `test_agent_image_context.py` 覆盖两种缓存文件名、缩放、拼图、图片省略、调用编号及图片序号错配。图片必须能被宿主实际解码。
+
+AstrBot 4.26.5 的 Anthropic 工具转换只复制参数对象的字段和必填项，不保留顶层 `description`。这会影响能力查询和生图工具在参数阶段的整体说明；OpenAI、Google 格式以及字段级说明不受此限制。该版本的插件加载与文件传输可独立验证。
+
 ### 1.5.2 回归范围
 
 2026-11-06 发布验证：完整 Python 回归 **2731 项通过**；239 个 Python 文件的静态与格式检查、126 个 JavaScript 文件的语法检查，以及正式安装包校验通过。仅出现宿主 `audioop` 和插件注册装饰器的两条既有弃用警告。

@@ -7,7 +7,6 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
-from astrbot.core.astr_agent_tool_exec import FunctionToolExecutor
 from astrbot.core.provider.register import llm_tools
 from astrbot_plugin_image_studio.backend.config import HistorySettings, RuntimeSettings
 from astrbot_plugin_image_studio.main import (
@@ -27,6 +26,12 @@ from astrbot_plugin_image_studio.tests.backend.integration.test_service_and_tool
     FakeAgentAssetStore,
     ToolEvent,
 )
+
+
+try:
+    from astrbot.core.astr_agent_runtime.tool_executor import FunctionToolExecutor
+except ModuleNotFoundError:
+    from astrbot.core.astr_agent_tool_exec import FunctionToolExecutor
 
 
 def plugin_fixture():
