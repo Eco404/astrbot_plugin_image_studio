@@ -162,13 +162,13 @@ COMMON_MODEL_PARAMETERS: dict[str, dict[str, Any]] = {
         "label": "数量",
         "default": 1,
         "min": 1,
-        "max": 4,
+        "max": 20,
         "request_key": "count",
         "refill_from_history": False,
     },
 }
 
-BATCH_LIMIT = 16
+BATCH_LIMIT = 20
 MODEL_SCHEDULING_KEYS = frozenset(
     {
         "concurrency",
@@ -1145,6 +1145,57 @@ def parameter_flag(descriptor: dict[str, Any], name: str) -> bool:
     return _as_bool(descriptor.get(name), True)
 
 
+def _upgrade_count_preset(descriptor: dict[str, Any]) -> dict[str, Any]:
+    """Update saved built-in count presets without changing custom constraints."""
+    fields = {
+        key: value
+        for key, value in descriptor.items()
+        if key not in PARAMETER_POLICY_FIELDS
+    }
+    description = fields.pop("description", "")
+    maximum = fields.get("max")
+    if maximum not in {4, 16}:
+        return descriptor
+    generic = BATCH_PARAMETERS["count"]["description"]
+    descriptions = {
+        "",
+        generic,
+        f"{generic}取值范围：[1, {maximum}]。",
+    }
+    labels = {"数量"} if maximum == 4 else {"生图张数", "本次总张数"}
+    if maximum == 16:
+        descriptions.update(
+            {
+                "本次生成的总图片数量，插件根据模型单次请求图片上限自动分批。取值范围：[1, 16]。",
+                "本次批次生成的图片数量；每张图片独立请求和计费。取值范围：[1, 16]。",
+                "本次目标总张数，按工作流单次出图张数安排执行轮次。每轮只保留计划张数，超出截断，不足不补。",
+                "本次期望获取的总图片数；按每轮出图张数安排固定轮次，超量截断，不足时不自动补齐，不修改工作流节点参数。",
+            }
+        )
+    expected = {
+        "type": "number" if maximum == 4 else "integer",
+        "label": fields.get("label"),
+        "default": 1,
+        "min": 1,
+        "max": maximum,
+        "request_key": "count",
+    }
+    if "step" in fields:
+        expected["step"] = 1
+    if (
+        fields != expected
+        or fields.get("label") not in labels
+        or description not in descriptions
+    ):
+        return descriptor
+    upgraded = {**descriptor, "max": BATCH_LIMIT}
+    if description:
+        upgraded["description"] = description.replace(
+            f"取值范围：[1, {maximum}]。", f"取值范围：[1, {BATCH_LIMIT}]。"
+        )
+    return upgraded
+
+
 def _normalize_parameters(value: Any) -> dict[str, dict[str, Any]]:
     """Normalize model parameter descriptors while preserving unknown fields."""
 
@@ -1186,6 +1237,8 @@ def _normalize_parameters(value: Any) -> dict[str, dict[str, Any]]:
             control,
         )
         configured = result.get(name, {}) if name in value else {}
+        if name == "count":
+            configured = _upgrade_count_preset(configured)
         result[name] = {**defaults, **configured, "request_key": control}
         # Only injected presets set policy defaults; an existing schema's
         # omitted switches always mean true, including count aliases.

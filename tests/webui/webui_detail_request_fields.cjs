@@ -22,7 +22,7 @@ async function verify(browser, width) {
   await page.addInitScript(() => {
     let factory;
     Object.defineProperty(window, "ImageStudioLibrary", { configurable: true, get: () => factory, set(value) {
-      factory = hooks => { window.__requestState = hooks.state; window.__requestHooks = hooks; return value(hooks); };
+      factory = hooks => { window.__requestState = hooks.state; window.__requestHooks = hooks; window.__requestLibrary = value(hooks); return window.__requestLibrary; };
     } });
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async content => { window.__copiedField = content; } } });
   });
@@ -33,7 +33,7 @@ async function verify(browser, width) {
   const specs = new Map(cards.map((card, index) => [card.id, { effective: index !== 1, kind: index === 2 ? "openai_images" : "comfyui", workflowName: index === 0 ? "记录时的工作流名称" : "" }]));
   const savedRequest = spec => ({ ...structuredClone(request), ...(spec.workflowName ? { workflow_name: spec.workflowName } : {}) });
   function fixture(detail, image, spec) {
-    Object.assign(detail, { source: "webui", provider_kind: spec.kind, generation_engine: spec.kind, model: "saved-target-id", original_prompt: " \t ", parameters: savedRequest(spec) });
+    Object.assign(detail, { source: spec.kind === "openai_images" ? "llm_tool" : "webui", provider_kind: spec.kind, generation_engine: spec.kind, model: "saved-target-id", original_prompt: " \t ", parameters: savedRequest(spec) });
     if (!image) return;
     image.supplemental = spec.effective ? { effective_request: savedRequest(spec) } : {};
     image.metadata = { format: spec.kind === "comfyui" ? "comfyui" : "unknown", normalized: { empty_metadata: "", nested: { empty: null } }, raw: { prompt: JSON.stringify(graph), empty_raw: "" }, warnings: [] };
@@ -87,6 +87,7 @@ async function verify(browser, width) {
       assert.deepEqual(preserved.replay.parameters, parameters);
       if (spec.effective) assert.deepEqual(preserved.effective, savedRequest(spec));
       const generated = frame.locator("#drawerBody .generated-parameters");
+      assert.equal(await generated.locator(":scope > summary").textContent(), `图片生成参数 · ${spec.kind === "comfyui" ? "ComfyUI" : "OpenAI Images"}`, "a saved generation source remains known when the image has no recognized embedded metadata");
       await generated.locator(":scope > summary").click();
       assert.equal(await generated.locator(".detail-parameter-row").first().locator("pre").textContent(), "", "metadata display is outside request filtering");
       const raw = frame.locator("#drawerBody .raw-metadata");
@@ -98,6 +99,28 @@ async function verify(browser, width) {
       await page.screenshot({ path: path.join(output, `${width}-${spec.kind}-${spec.effective ? "actual" : "original"}.png`) });
       await frame.locator("#closeDrawer").click();
       await frame.waitForFunction(() => !document.getElementById("detailDrawer").classList.contains("is-open"));
+    }
+    const provenance = await frame.evaluate(() => {
+      const cases = [
+        { source: "llm_tool", engine: "gemini", format: "unknown", expected: "Gemini" },
+        { source: "webui", engine: "agnes", format: "unknown", expected: "Agnes AI" },
+        { source: "command", engine: "openai_images", format: "unknown", expected: "OpenAI Images" },
+        { source: "webui", engine: "openai_images", format: "a1111", expected: "Stable Diffusion" },
+        { source: "import", engine: "mixed", format: "unknown", supplemental: { generation_engine: "novelai" }, expected: "NovelAI" },
+        { source: "external", engine: "unknown", format: "unknown", expected: "未知来源" },
+      ];
+      return cases.map(item => {
+        const detail = { source: item.source, generation_engine: item.engine, parameters: {}, original_prompt: "stored request prompt", model: "stored-model", mode: "text2img" };
+        const image = { metadata: { format: item.format, normalized: { mode: "unknown", file_dimensions: { width: 512, height: 768 } }, raw: {} }, supplemental: item.supplemental || {} };
+        const before = JSON.stringify({ detail, image });
+        const markup = window.__requestLibrary.detailMetadataMarkup(detail, image);
+        const template = document.createElement("template"); template.innerHTML = markup;
+        return { expected: item.expected, heading: template.content.querySelector(".generated-parameters > summary").textContent, preserved: before === JSON.stringify({ detail, image }) };
+      });
+    });
+    for (const item of provenance) {
+      assert.equal(item.heading, `图片生成参数 · ${item.expected}`);
+      assert.ok(item.preserved, "source presentation must not rewrite image metadata or substitute request values into it");
     }
     assert.deepEqual(errors, []);
   } finally { await page.close(); }

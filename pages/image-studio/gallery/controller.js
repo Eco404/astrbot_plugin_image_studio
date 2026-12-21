@@ -108,7 +108,8 @@
       if (metadata.format === "comfyui") for (const key of ["condition_nodes", "stages", "outputs", "prompt_candidates"]) { delete metadataRows[key]; if (imageParameters) delete requestRows[key]; }
       const raw = metadata.raw || {};
       const rawMarkup = Object.keys(raw).length ? deferredDetailSection("detail-block raw-metadata", "图片原始元数据", () => Object.entries(raw).map(([name, value]) => deferredDetailSection("metadata-raw-field", escape(name), () => parameterRows({ [name]: value }))).join("")) : "";
-      const generatedTitle = `图片生成参数 · ${escape(engineLabel(metadata.format))}`;
+      const generatedEngine = [metadata.format, supplemental.generation_engine, detail.generation_engine].find(engine => engine && !["unknown", "mixed"].includes(engine)) || "unknown";
+      const generatedTitle = `图片生成参数 · ${escape(engineLabel(generatedEngine))}`;
       const generated = Object.keys(metadataRows).length ? directoryExternal
         ? `<div class="detail-block generated-parameters"><h3>${generatedTitle}</h3>${summaryStatus}<div class="detail-parameter-grid">${parameterRows(metadataRows)}</div></div>`
         : deferredDetailSection("detail-block generated-parameters", generatedTitle, () => `${summaryStatus}<div class="detail-parameter-grid">${parameterRows(metadataRows)}</div>`) : "";
@@ -445,7 +446,9 @@
     }
 
     function galleryTitle(item) {
-      return item.title || item.model || item.provider_name || engineLabel(item.generation_engine);
+      if (item.title) return item.title;
+      if (item.is_external && (!item.generation_engine || item.generation_engine === "unknown")) return item.external_source?.name || "外部图库";
+      return item.model || item.provider_name || engineLabel(item.generation_engine);
     }
 
     function galleryTitleMarkup(item) {

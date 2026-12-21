@@ -22,6 +22,7 @@ from astrbot.core.utils.media_utils import MediaResolver, file_uri_to_path, is_f
 from ..config import RuntimeSettings
 from ..providers.comfyui.workflows import FIXED_OUTPUT_POLICY
 from ..models import (
+    BATCH_LIMIT,
     MODEL_SCHEDULING_KEYS,
     GeneratedImage,
     GenerationRequest,
@@ -452,7 +453,8 @@ class ImageGenerationService:
                 )
             )
         try:
-            await self.store.discard_staged_references(request.references)
+            if source != "webui":
+                await self.store.discard_staged_references(request.references)
         except Exception as exc:
             if source != "llm_tool" or provider.kind == "comfyui":
                 raise
@@ -1018,7 +1020,11 @@ def _command_count(
             ),
         )
         upper = math.floor(
-            float(descriptor.get("max") if descriptor.get("max") is not None else 4)
+            float(
+                descriptor.get("max")
+                if descriptor.get("max") is not None
+                else BATCH_LIMIT
+            )
         )
         if upper < lower:
             raise ValueError

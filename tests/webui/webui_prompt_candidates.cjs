@@ -83,7 +83,7 @@ async function chooseOutput(page, scope, value) {
   const source = scope.locator("[data-import-output]");
   const index = await source.evaluate((select, target) => Array.from(select.options).findIndex((option) => option.value === target), value);
   assert.ok(index >= 0, `missing save output ${value}`);
-  const response = page.waitForResponse((item) => item.url().includes("/imports/inspect") && String(item.request().postDataJSON()?.output_node_id) === value);
+  const response = page.waitForResponse((item) => item.url().endsWith("/imports/inspect") && String(item.request().postDataJSON()?.output_node_id) === value);
   await source.locator("xpath=..").locator(".studio-select-trigger").click();
   await page.frameLocator("#studio").locator(`.studio-select-menu [data-option-index="${index}"]`).click();
   return await jsonResponse(await response);

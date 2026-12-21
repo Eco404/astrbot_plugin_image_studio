@@ -29,7 +29,7 @@ FIXED_OUTPUT_COUNT_SCHEMA = {
     "description": FIXED_OUTPUT_COUNT_DESCRIPTION,
     "default": 1,
     "min": 1,
-    "max": 16,
+    "max": 20,
     "step": 1,
     "request_key": "count",
     "refill_from_history": False,

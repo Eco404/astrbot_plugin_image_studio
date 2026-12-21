@@ -15,6 +15,12 @@ async function verify(engine, name, width) {
   page.setDefaultTimeout(15000);
   const errors = [], writes = [];
   page.on("pageerror", error => errors.push(error.message));
+  await page.addInitScript(() => {
+    let factory;
+    Object.defineProperty(window, "ImageStudioLibrary", { configurable: true, get: () => factory, set(value) {
+      factory = hooks => { const library = value(hooks); window.__titleLibrary = library; return library; };
+    } });
+  });
   let failSave = false;
   await page.route("**/gallery/title", async route => {
     writes.push(route.request().postDataJSON());
@@ -39,6 +45,25 @@ async function verify(engine, name, width) {
   }
   try {
     await page.goto(base); await loaded();
+    const externalTitles = await frame.evaluate(() => {
+      const cases = [
+        { is_external: true, generation_engine: "unknown", external_source: { name: "旅行图库" } },
+        { is_external: true, generation_engine: "unknown", external_source: { name: "旅行图库" }, title: "自定义标题" },
+        { is_external: true, generation_engine: "novelai", model: "NovelAI V5", external_source: { name: "旅行图库" } },
+        { is_external: false, generation_engine: "unknown" },
+      ];
+      return cases.map(item => {
+        const element = document.createElement("div");
+        element.innerHTML = window.__titleLibrary.renderGalleryCard({ id: "title-case", ...item });
+        return { title: element.querySelector("[data-gallery-title]").textContent, badge: element.querySelector(".gallery-source-label").textContent };
+      });
+    });
+    assert.deepEqual(externalTitles, [
+      { title: "旅行图库", badge: "未知来源" },
+      { title: "自定义标题", badge: "未知来源" },
+      { title: "NovelAI V5", badge: "NovelAI" },
+      { title: "未知来源", badge: "未知来源" },
+    ]);
     await frame.locator('[data-view="gallery"]').click();
     await frame.locator("#galleryGrid [data-gallery-id]").first().waitFor();
     identity = await frame.locator("#galleryGrid [data-gallery-id]").first().getAttribute("data-gallery-id");

@@ -87,6 +87,12 @@ def register_web_apis(plugin, page_prefix: str) -> None:
             "Image Studio: inspect image metadata",
         ),
         (
+            "imports/inspect-image",
+            plugin._api_import_inspect_image,
+            ["POST"],
+            "Image Studio: inspect original image metadata",
+        ),
+        (
             "imports/node-rules",
             plugin._api_import_node_rules,
             ["GET"],

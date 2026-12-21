@@ -6,7 +6,6 @@
   window.ImageStudioImports = function (hooks) {
     const { escape, apiGet, apiPost, bridge, showNotice, errorMessage, formatDate, formatBytes, getGallerySort, openModal } = hooks;
     const { ENGINES, own, serial, icon, renderIcons, modeLabel, engineLabel, engineOf, setCommandLabel } = window.ImageStudioPresentation;
-    const { extractMetadata } = window.ImageStudioMetadata;
     const { promptStatusMarkup, comfyDetailsMarkup, comfyStageFields } = window.ImageStudioMetadataMarkup({ escape });
     const $ = id => document.getElementById(id);
     let bound = false;
@@ -93,6 +92,13 @@
 
     function options(values, selected) { return Object.entries(values).map(([value, label]) => `<option value="${escape(value)}" ${String(selected ?? "") === value ? "selected" : ""}>${escape(label)}</option>`).join(""); }
 
+    function importStatus(item) {
+      if (item.duplicateReason) return item.duplicateReason;
+      if (item.status === "reading") return "正在识别图片参数…";
+      if (item.error) return item.error;
+      return item.parsed?.format && item.parsed.format !== "unknown" ? `已识别 ${engineLabel(item.parsed.format)}` : "未识别到支持的生图参数，可手动填写";
+    }
+
     function importCard(item, index, context = importContext) {
       const data = item.fields;
       const warnings = [...(item.parsed?.warnings || []), ...(item.warning ? [item.warning] : [])];
@@ -102,7 +108,7 @@
       const outputChoice = saveOutputs.length > 1 ? `<div class="field field-wide"><label for="${item.id}-output">最终保存输出</label><div class="import-output-choice"><select id="${item.id}-output" data-import-output aria-label="最终保存输出"><option value="">请选择保存输出</option>${saveOutputs.map((entry) => `<option value="${escape(entry.node_id)}" ${String(entry.node_id) === String(item.outputNodeId || "") ? "selected" : ""}>${escape(entry.type)} #${escape(entry.node_id)}</option>`).join("")}</select><button class="quiet-button import-batch-button" data-batch-import-output type="button" aria-label="批量应用保存输出到全部匹配图片" data-tooltip="将保存输出选择应用到全部匹配图片（含当前图片）" ${batchChoiceDisabled(item, context) || !selectedOutput?.match_key ? "disabled" : ""}>${icon("CheckCheck")}</button></div></div>` : "";
       return `<article class="import-card glass ${item.duplicateReason ? "is-duplicate" : ""}" data-import-id="${item.id}" data-import-sha256="${item.sha256}">
         <div class="import-card-header"><button class="studio-icon-button import-sort-handle" data-sort-handle type="button" aria-label="调整第 ${index + 1} 张图片顺序：${escape(item.file.name)}" data-tooltip="拖动排序，也可聚焦后使用方向键" ${sortEnabled(context) ? "" : "disabled"}>${icon("GripVertical")}</button><span class="import-order" aria-label="第 ${index + 1} 张">${index + 1}</span><strong data-tooltip="${escape(item.file.name)}" data-tooltip-overflow>${escape(item.file.name)}</strong>${context.editing ? "" : `<button class="studio-icon-button is-danger" data-remove-import="${item.id}" type="button" aria-label="移除 ${escape(item.file.name)}" data-tooltip="移除图片" ${importing ? "disabled" : ""}>${icon("X")}</button>`}</div>
-        <div class="import-card-preview" data-sort-surface><img src="${escape(item.url)}" draggable="false" alt="${escape(item.file.name)}" /></div><div class="import-file-meta"><span>${formatBytes(item.file.size)}${item.width ? ` · ${item.width} × ${item.height}` : ""}</span><span class="import-card-status ${item.status === "error" || item.duplicateReason ? "is-error" : ""}" role="status">${escape(item.duplicateReason || (item.status === "reading" ? "正在识别图片参数…" : item.error || (item.parsed?.format && item.parsed.format !== "unknown" ? `已识别 ${engineLabel(item.parsed.format)}` : "未检测到生图参数，可手动填写")))}</span></div>
+        <div class="import-card-preview" data-sort-surface><img src="${escape(item.url)}" draggable="false" alt="${escape(item.file.name)}" /></div><div class="import-file-meta"><span>${formatBytes(item.file.size)}${item.width ? ` · ${item.width} × ${item.height}` : ""}</span><span class="import-card-status ${item.status === "error" || item.duplicateReason ? "is-error" : ""}" role="status">${escape(importStatus(item))}</span></div>
         <fieldset class="import-card-fields" ${disabled ? "disabled" : ""}>
           ${outputChoice}
           <label class="field">生图来源<select data-import-field="generation_engine">${options(ENGINES, data.generation_engine)}</select></label>
@@ -369,7 +375,7 @@
     async function refreshImportRules() {
       const epoch = importEpoch, revision = ++importRulesRevision;
       importRulesBusy = true; importBatchResult = null;
-      const entries = imports.filter((item) => item.rawMetadata && item.status !== "reading");
+      const entries = imports.filter((item) => item.parsed?.format === "comfyui" && item.status !== "reading");
       for (const item of entries) { item.status = "reading"; item.error = ""; }
       renderImports();
       try {
@@ -603,7 +609,7 @@
           card.querySelectorAll("[data-batch-candidate-target]").forEach((button) => { const candidate = item.parsed?.normalized?.prompt_candidates?.find((entry) => entry.id === button.dataset.batchCandidateId); button.disabled = batchChoiceDisabled(item, context) || !candidate?.match_key; });
           const output = card.querySelector("[data-batch-import-output]");
           if (output) output.disabled = batchChoiceDisabled(item, context) || !item.parsed?.normalized?.outputs?.some((entry) => entry.kind === "save" && String(entry.node_id) === String(item.outputNodeId) && entry.match_key);
-          status.textContent = item.status === "reading" ? "正在识别图片参数…" : item.error || (item.parsed?.format && item.parsed.format !== "unknown" ? `已识别 ${engineLabel(item.parsed.format)}` : "未检测到生图参数，可手动填写");
+          status.textContent = importStatus(item);
         } else {
           status.textContent = item.error || (item.hydrating ? "正在读取图片参数…" : "滚动到此处时读取图片参数");
           const button = card.querySelector("[data-import-load]"); button.disabled = item.hydrating || context.saving; button.textContent = item.error ? "重试读取" : "读取参数";
@@ -762,15 +768,15 @@
 
     async function inspectFile(item) {
       try {
-        const image = new Image(); image.src = item.url; await image.decode(); item.width = image.naturalWidth; item.height = image.naturalHeight;
-        let raw = {};
-        try { raw = await extractMetadata(item.file); } catch (error) { item.warning = errorMessage(error, "无法读取嵌入参数，可手动填写"); }
         if (!imports.includes(item)) return;
-        const parsed = await apiPost("imports/inspect", { metadata: raw, width: item.width, height: item.height });
-        item.rawMetadata = raw;
+        const parsed = await (await bridge()).upload("imports/inspect-image", item.file);
+        if (!imports.includes(item)) return;
+        item.rawMetadata = parsed.raw;
+        item.width = parsed.normalized.file_dimensions.width;
+        item.height = parsed.normalized.file_dimensions.height;
         applyImportMetadata(item, parsed);
         item.status = "ready";
-      } catch (error) { item.status = "error"; item.error = errorMessage(error, "图片参数识别失败，可手动填写后导入"); }
+      } catch (error) { item.status = "error"; item.error = `图片参数读取失败：${errorMessage(error, "请移除后重新添加，或手动填写后导入")}`; }
       if (imports.includes(item)) renderImports();
     }
 

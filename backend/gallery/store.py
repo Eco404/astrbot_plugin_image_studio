@@ -640,7 +640,7 @@ class GenerationStore:
         content: bytes,
         mime_type: str,
     ) -> dict[str, Any]:
-        """Persist a WebUI upload until the generation request consumes it."""
+        """Persist a reusable WebUI upload until staging maintenance expires it."""
 
         if not content:
             raise ValueError("参考图为空")
@@ -682,7 +682,7 @@ class GenerationStore:
     async def discard_staged_references(
         self, reference_ids: tuple[ReferenceImage, ...]
     ) -> None:
-        """Remove request staging files after a request reaches a terminal state."""
+        """Remove staged references belonging to a completed one-shot request."""
 
         await asyncio.to_thread(
             self.assets.discard_staged_references,
